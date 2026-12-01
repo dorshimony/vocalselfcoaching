@@ -849,14 +849,21 @@ async function start(){
     },err=>{$("#syncState").textContent="החיבור לנתונים נקטע. רענן את הדף.";});
   });
 }
+const recentNew={};
 async function save(col,id,data){
   if(!db){toast("אין חיבור לנתונים");return null}
+  /* הגנה מכפילות: אותו מסמך חדש בדיוק שנשמר בשניות האחרונות לא נשמר שוב */
+  if(!id&&(col==="payments"||col==="expenses"||col==="lessons")){const k=col+"|"+JSON.stringify(data),t=Date.now(),hit=recentNew[k];
+    if(hit&&t-hit.t<20000){return hit.id}recentNew[k]={t,id:null}}
   try{
     if(id){await db.collection(col).doc(id).set(data);return id}
-    const ref=db.collection(col).doc(); await ref.set(data); return ref.id;
+    const ref=db.collection(col).doc(); await ref.set(data);
+    if(col==="payments"||col==="expenses"||col==="lessons"){const k=col+"|"+JSON.stringify(data);if(recentNew[k])recentNew[k].id=ref.id}
+    return ref.id;
   }catch(e){
     if(e?.code==="invalid_argument"){toast("אין לך הרשאה לשמור כאן")}
     else toast("השמירה נכשלה. נסה שוב.");
+    if(!id)delete recentNew[col+"|"+JSON.stringify(data)];
     return null;
   }
 }
@@ -1980,6 +1987,11 @@ function closeSheet(){dlg.close();unlockBg()}
 function sheetErr(msg){const b=sheet.querySelector(".sheetbar");if(!b){toast(msg);return}let m=b.querySelector(".sheeterr");if(!m){m=document.createElement("div");m.className="sheeterr";m.setAttribute("role","alert");b.prepend(m)}m.textContent="⚠ אי אפשר לשמור: "+msg}
 function need(r,id,msg){sheetErr(msg);const f=r.querySelector("#"+id);if(!f)return;f.classList.add("bad");try{f.scrollIntoView({block:"center",behavior:"smooth"})}catch(_){}f.focus({preventScroll:true});
   const clr=()=>{f.classList.remove("bad");if(!sheet.querySelector(".bad"))sheet.querySelector(".sheeterr")?.remove()};f.addEventListener("input",clr,{once:true});f.addEventListener("change",clr,{once:true})}
+/* לחיצה כפולה על "שמירה": הכפתור ננעל עד שהשמירה מסתיימת */
+dlg.addEventListener("submit",e=>{const f=e.target;if(f.dataset.busy==="1"){e.preventDefault();e.stopImmediatePropagation();return}
+  f.dataset.busy="1";const b=f.querySelector('button[type=submit]');if(b){b.dataset.lbl=b.dataset.lbl||b.textContent;b.disabled=true;b.textContent="שומר…"}
+  const un=()=>{f.dataset.busy="";if(b&&b.isConnected){b.disabled=false;b.textContent=b.dataset.lbl}};
+  setTimeout(()=>{if(sheet.querySelector(".sheeterr"))un()},60);setTimeout(un,4000);f.addEventListener("input",un,{once:true})},true);
 dlg.addEventListener("invalid",e=>{e.preventDefault();if(sheet.querySelector(".bad"))return;const f=e.target;const lab=(f.closest("label")?.firstChild?.textContent||"").trim();
   need(sheet,f.id||"__none",lab?("חסר "+lab):"יש שדה חובה ריק");if(!f.id){f.classList.add("bad");f.focus()}},true);
 dlg.addEventListener("close",unlockBg);
@@ -2165,7 +2177,8 @@ function paymentSheet(id,preset={}){
       delete data.id;
       const owe={};if(data.studentId)debtLessons(data.studentId).forEach(x=>owe[x.id]=x.amt);
       const pid=await save("payments",id,data);
-      if(pid!==null){if(!id&&data.studentId&&kind==="שיעור"&&amount>0)await coverLessons(data.studentId,pid,amount,data.date,owe);closeSheet();toast(data.receiptNo||kind==="החזר"?"נשמר":"נשמר. אל תשכח להפיק קבלה")}};
+      if(pid!==null){closeSheet();toast(data.receiptNo||kind==="החזר"?"✓ התשלום נשמר":"✓ התשלום נשמר. אל תשכח להפיק קבלה");
+        if(!id&&data.studentId&&kind==="שיעור"&&amount>0)coverLessons(data.studentId,pid,amount,data.date,owe).catch(()=>toast("התשלום נשמר, אבל סימון השיעורים כשולמו נכשל"))}};
     armDelete(r,()=>remove("payments",id));
   });
 }
