@@ -559,6 +559,21 @@ a.tlink{color:var(--accent);text-decoration:underline;text-underline-offset:2px;
 
 .pc-row.pc-link{cursor:pointer;border-radius:8px}
 .pc-row.pc-link>span:first-child{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+
+/* money tab: tidy action row and numbers that always fit their tiles */
+.actgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:4px 0 14px;width:100%;flex:1 1 100%;align-self:stretch}
+.actgrid .btn{justify-content:center;text-align:center;white-space:nowrap;width:100%}
+.kpi{min-width:0;overflow:hidden}
+.kpi .v{white-space:nowrap;overflow:hidden;text-overflow:clip;font-size:clamp(1.05rem,4.6vw,1.6rem)!important;line-height:1.2}
+.kpi .l{overflow-wrap:anywhere}
+@media (max-width:600px){
+  .actgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important}
+  .kpi{padding:10px 12px!important}
+  .kpi .l{font-size:.78rem!important}
+  .kpi .v{font-size:clamp(1.15rem,6.2vw,1.5rem)!important}
+  .kpi .tiny{font-size:.7rem!important}
+}
 </style><style>nav.tabs [data-tab="rh"],[data-act="rhGo"],[data-act="rhPay"]{display:none!important}</style>
 
 <div class="wrap">
@@ -1041,7 +1056,7 @@ function viewHome(){
   const dl=debtList();
   const paySids=[...pl.map(x=>x.sid),...pr.map(r=>r.sid),...dl.map(x=>x.sid)].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i);
   /* שמות בלבד. הסכומים נמצאים בחלון שנפתח, לא על האריח. */
-  const payNames=paySids.map(sid=>sl(sid,esc(studentName(sid))))
+  const payNames=paySids.map(sid=>esc(studentName(sid)))
     .concat(pr.filter(r=>!r.sid).map(()=>"מהיומן")).filter((v,i,a)=>a.indexOf(v)===i);
   const payPanel=(pr.length+pl.length+dl.length)?`<button class="paytile pulse" data-act="payRemSheet"><span><b>תזכורת לתשלום</b><span class="tiny muted" style="display:block">${payNames.join(", ")||"מהיומן"}</span></span><span class="chip ${pl.some(x=>x.late)?"bad":"warn"}">${payNames.length||pr.length}</span></button>`:"";
   return `
@@ -1451,7 +1466,7 @@ function viewMoney(){
   return `
   <div class="spread">
     <div class="monnav"><button class="btn small" data-act="monPrev" aria-label="חודש קודם">→ קודם</button><select id="monPick" aria-label="בחירת חודש">${(()=>{const o=[];const n0=new Date();for(let k=0;k<24;k++){const d=new Date(n0.getFullYear(),n0.getMonth()-k,1);o.push(`<option value="${d.getFullYear()}-${d.getMonth()}" ${d.getFullYear()===finYear&&d.getMonth()===finMonth?"selected":""}>${MONTHS[d.getMonth()]} ${d.getFullYear()}</option>`)}if(!o.some(x=>x.includes("selected")))o.unshift(`<option selected>${MONTHS[finMonth]} ${finYear}</option>`);return o.join("")})()}</select><button class="btn small" data-act="monNext" aria-label="חודש הבא">הבא ←</button></div>
-    <div class="row"><button class="btn small" data-act="transferReport">דוח העברות בלבד</button><button class="btn primary small" data-act="newPayment">תשלום</button><button class="btn small" data-act="uploadExpense">העלאת הוצאה</button><a class="btn small ghost" href="${YPAY_URL}" target="_blank" rel="noopener">וויי־פיי</a></div>
+    <div class="actgrid"><button class="btn primary small" data-act="newPayment">+ תשלום</button><button class="btn small" data-act="uploadExpense">+ הוצאה</button><button class="btn small" data-act="transferReport">דוח העברות</button><button type="button" class="btn small" data-act="rcptSite">🧾 קבלות</button></div>
   </div>
   <div class="kpis">
     <div class="kpi money" role="button" tabindex="0" data-act="incomeSheet" style="cursor:pointer"><div class="l">סך הכנסות ${finYear}</div><div class="v num">${ils(yIn)}</div><div class="tiny muted">לחץ לפירוט</div></div>
