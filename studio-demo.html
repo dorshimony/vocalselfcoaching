@@ -556,6 +556,9 @@ a.tlink{color:var(--accent);text-decoration:underline;text-underline-offset:2px;
 .monnav .btn{flex:0 0 auto;white-space:nowrap}
 .monnav select{flex:1 1 auto;min-width:0;font:inherit;font-weight:700;padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);text-align:center}
 .bars .bar{cursor:pointer}.bars .bar.on .m{font-weight:800;color:var(--accent)}
+
+.pc-row.pc-link{cursor:pointer;border-radius:8px}
+.pc-row.pc-link>span:first-child{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 </style><style>nav.tabs [data-tab="rh"],[data-act="rhGo"],[data-act="rhPay"]{display:none!important}</style>
 
 <div class="wrap">
@@ -1090,6 +1093,7 @@ function payLaterDate(l){ /* "next" = בשיעור הבא, יהיה אשר יה�
   return l.payLater||""}
 function payWaiting(l){return l.payLater==="next"&&!l.paid&&!payLaterDate(l)}
 function payLate(l){const d=payLaterDate(l);return !!(l.payLater&&!l.paid&&d&&today()>d)}
+function lessonFuture(l){const [h,m]=(l.time||"00:00").split(":").map(Number);const d=parseD(l.date);d.setHours(h||0,m||0,0,0);return d>new Date()}
 function lessonEnded(l){const [h,m]=(l.time||"00:00").split(":").map(Number);const d=parseD(l.date);d.setHours(h||0,(m||0)+(+l.duration||60),0,0);return d<new Date()}
 function overdueUnpaid(l){const si=settleInfo(l);if(!si||si.due<=0||l.status==="cancelled")return false;  /* מכוסה מזכות = לא חוב */
   if(l.payLater&&!l.paid){const d=payLaterDate(l);return d?today()>d:false}  /* נדחה בהסכמה: אדום רק אחרי המועד */
@@ -1302,10 +1306,10 @@ function firstLessonDate(sid){const d=arr(S.lessons).filter(l=>l.studentId===sid
 function historySheet(sid){
   const s=S.students[sid];if(!s)return;
   const ls=arr(S.lessons).filter(l=>l.studentId===sid&&(l.status==="done"||l.status==="late")).sort((a,b)=>(b.date+(b.time||"")).localeCompare(a.date+(a.time||"")));
-  const rest=ls.slice(1);
+  const rest=ls;
   openSheet(`<h2>${sl(sid,esc(s.name))} · היסטוריית שיעורים</h2>
-  <div class="tiny muted">${firstLessonDate(sid)?`השיעור הראשון: ${fmtD(firstLessonDate(sid))} · `:""}${ls.length} שיעורים התקיימו. השיעור האחרון${ls[0]?" ("+fmtD(ls[0].date)+")":""} מופיע בכרטיס, כאן כל מה שלפניו.</div>
-  <div class="list" style="gap:8px">${rest.length?rest.map(l=>{const w=planOf(l)||l.topic;return `<div class="prevbox"><b class="tiny">${fmtD(l.date)} · יום ${DAYS[parseD(l.date).getDay()]}</b>${w?`<div class="pre">${linkify(esc(w))}</div>`:`<div class="tiny muted">לא נרשם על מה עבדנו</div>`}${(l.planImgs||[]).length?`<div class="pimgs">${imgThumbs(l.planImgs,false)}</div>`:""}${l.nextPlan||(l.nextImgs||[]).length?`<div class="tiny muted" style="margin-top:4px"><b>נקבע לשיעור הבא:</b></div><div class="pre tiny">${linkify(esc(l.nextPlan||""))}</div>${(l.nextImgs||[]).length?`<div class="pimgs">${imgThumbs(l.nextImgs,false)}</div>`:""}`:""}</div>`}).join(""):`<div class="empty">אין שיעורים קודמים לפני האחרון</div>`}</div>
+  <div class="tiny muted">${firstLessonDate(sid)?`השיעור הראשון: ${fmtD(firstLessonDate(sid))} · `:""}${ls.length} שיעורים התקיימו. לחיצה על "עריכה" פותחת את השיעור לכתיבת מה עשינו.</div>
+  <div class="list" style="gap:8px">${rest.length?rest.map(l=>{const w=planOf(l)||l.topic;return `<div class="prevbox"><div class="spread"><b class="tiny">${fmtD(l.date)} · יום ${DAYS[parseD(l.date).getDay()]}</b><button type="button" class="btn small" data-act="openPlan" data-id="${l.id}">✎ עריכה</button></div>${w?`<div class="pre">${linkify(esc(w))}</div>`:`<div class="tiny muted">לא נרשם על מה עבדנו</div>`}${(l.planImgs||[]).length?`<div class="pimgs">${imgThumbs(l.planImgs,false)}</div>`:""}${l.nextPlan||(l.nextImgs||[]).length?`<div class="tiny muted" style="margin-top:4px"><b>נקבע לשיעור הבא:</b></div><div class="pre tiny">${linkify(esc(l.nextPlan||""))}</div>${(l.nextImgs||[]).length?`<div class="pimgs">${imgThumbs(l.nextImgs,false)}</div>`:""}`:""}</div>`}).join(""):`<div class="empty">אין שיעורים קודמים לפני האחרון</div>`}</div>
   <button class="btn" data-close>סגירה</button>`);
 }
 function rhHistorySheet(sid){
@@ -2066,7 +2070,7 @@ function studentDetail(id,openTag){
   ${(()=>{const t=today(),row=l=>{const st=LESSON_STATUS[l.status]||LESSON_STATUS.planned;const fut=l.status==="planned";const w=planOf(l)||l.topic;return `<button class="item" data-lesson="${l.id}"><div class="main"><div class="t">${fmtD(l.date)} <span class="chip ${st[1]}">${st[0]}</span></div>${w?`<div class="ptext"><b class="ptk">${fut?"נעבוד על":"עבדנו על"}</b>${esc(w)}</div>`:""}${l.nextPlan?`<div class="ptext nx"><b class="ptk">לשיעור הבא</b>${esc(l.nextPlan)}</div>`:""}</div></button>`};
     const up=ls.filter(l=>l.date>=t&&l.status==="planned").sort((a,b)=>(a.date+(a.time||"")).localeCompare(b.date+(b.time||""))), past=ls.filter(l=>!up.includes(l)).sort((a,b)=>(b.date+(b.time||"")).localeCompare(a.date+(a.time||"")));
     if(!ls.length)return `<div class="empty">עוד אין שיעורים.</div>`;
-    return `${up.length?`<div class="sh">שיעורים קרובים</div><div class="list">${up.map(row).join("")}</div>`:""}${past.length?`<button class="btn" style="margin-top:10px;width:100%" data-act="history" data-id="${id}">📖 היסטוריית שיעורים (${past.length})</button>`:""}`})()}
+    return `${up.length?`<div class="sh">שיעורים קרובים</div><div class="list">${up.map(row).join("")}</div>`:""}${past.length?`<div class="sh">שיעורים אחרונים <span class="tiny muted">· לחיצה לעריכה וסיכום</span></div><div class="list">${past.filter(l=>l.status!=="cancelled").slice(0,3).map(row).join("")}</div><button class="btn" style="margin-top:10px;width:100%" data-act="history" data-id="${id}">📖 היסטוריית שיעורים (${past.length})</button>`:""}`})()}
   <h3 style="font-size:1.05rem">תשלומים</h3>
   <div class="list">${ps.length?ps.map(p=>`<div class="item" style="cursor:default"><div class="main"><div class="t num" style="text-align:right">${fmtD(p.date)}</div><div class="s">${esc(payMethodText(p))}</div></div><div class="end"><div class="money num">${ils(p.amount)}</div>${rcptLink(p)}</div></div>`).join(""):`<div class="empty">עוד אין תשלומים.</div>`}</div>
   <button class="btn ghost" data-close>סגירה</button>`,r=>{
@@ -2391,14 +2395,14 @@ function payBreakdown(sid){
   let fut;
   if(when)fut=pl.filter(l=>l.date<=when);  /* כל השיעורים עד מועד התשלום, כולל השיעור שבו משלם */
   else fut=pl.slice(0,1);
-  const rows=[...dl.map(x=>({date:x.date,paid:x.full-x.amt,left:x.amt,full:x.full,past:true})),...fut.map(l=>({date:l.date,paid:0,left:+l.price||0,full:+l.price||0,past:false}))];
+  const rows=[...dl.map(x=>({id:x.id,date:x.date,paid:x.full-x.amt,left:x.amt,full:x.full,past:true})),...fut.map(l=>({id:l.id,date:l.date,paid:0,left:+l.price||0,full:+l.price||0,past:false}))];
   const total=rows.reduce((a,r)=>a+r.left,0);
   const whenTxt=when?`ב־${fmtD(when)} (יום ${DAYS[parseD(when).getDay()]})`:fut[0]?`בשיעור הבא, ${fmtD(fut[0].date)}`:"בשיעור הבא (עוד לא נקבע)";
   return {rows,total,whenTxt,hasDebt:dl.length>0};
 }
 function payRowsHtml(b){
   if(!b.rows.length)return "";
-  return `<div class="pc-rows">${b.rows.map(r=>`<div class="pc-row"><span>שיעור ${fmtD(r.date)} · יום ${DAYS[parseD(r.date).getDay()]}${r.past?"":` <span class="muted">(עוד לא התקיים)</span>`}</span><span class="r num">${r.paid?`שולם ${ils(r.paid)} · `:""}${r.past?`<span style="color:var(--red)">חוב קיים ${ils(r.left)}</span>`:`<span class="muted">צפי ${ils(r.left)}</span>`}</span></div>`).join("")}${(()=>{const debt=b.rows.filter(r=>r.past).reduce((a,r)=>a+r.left,0),fut=b.rows.some(r=>!r.past);
+  return `<div class="pc-rows">${b.rows.map(r=>`<div class="pc-row ${r.id?"pc-link":""}" ${r.id?`role="button" tabindex="0" data-act="openPlan" data-id="${r.id}" title="פתיחת השיעור: מה עשינו / נעבוד על"`:""}><span>${r.id?"✎ ":""}שיעור ${fmtD(r.date)} · יום ${DAYS[parseD(r.date).getDay()]}${r.past?"":` <span class="muted">(עוד לא התקיים)</span>`}</span><span class="r num">${r.paid?`שולם ${ils(r.paid)} · `:""}${r.past?`<span style="color:var(--red)">חוב קיים ${ils(r.left)}</span>`:`<span class="muted">צפי ${ils(r.left)}</span>`}</span></div>`).join("")}${(()=>{const debt=b.rows.filter(r=>r.past).reduce((a,r)=>a+r.left,0),fut=b.rows.some(r=>!r.past);
     return `<div class="pc-row tot" style="color:var(--red)"><span>חוב קיים <span class="tiny">(על שיעורים שהתקיימו)</span></span><span class="r num">${ils(debt)}</span></div>`
       +(fut?`<div class="pc-row"><span>צפי לתשלום ${esc(b.whenTxt)} <span class="tiny muted">(כולל שיעורים שעוד לא התקיימו)</span></span><span class="r num"><b>${ils(b.total)}</b></span></div>`:"")})()}</div>`;
 }
@@ -2632,6 +2636,7 @@ document.addEventListener("click",async e=>{
     case "weekPrev":weekOffset--;render();break;
     case "weekNext":weekOffset++;render();break;
     case "weekNow":weekOffset=0;render();break;
+    case "openPlan":planSheet(a.dataset.id);break;
     case "monGo":finMonth=+a.dataset.m;render();try{document.querySelector(".monnav")?.scrollIntoView({behavior:"smooth",block:"start"})}catch(_){}break;
     case "monPrev":if(--finMonth<0){finMonth=11;finYear--}render();break;
     case "monNext":if(++finMonth>11){finMonth=0;finYear++}render();break;
@@ -2663,8 +2668,8 @@ document.addEventListener("click",async e=>{
     case "techTopic":techTopic=a.dataset.t;render();break;
     case "techCopy":{const x=S.techniques[a.dataset.id];if(x){const t=x.title+(x.desc?"\n"+x.desc:"");try{await navigator.clipboard.writeText(t);toast("הועתק")}catch(_){toast("לא הצלחתי להעתיק")}}break}
     case "editTitle":titleSheet();break;
-    case "doneUnpaid":{const lid0=a.dataset.id,l=S.lessons[lid0];if(l){await save("lessons",lid0,{...strip(l),status:"done",paid:false});render();toast(`סומן שהתקיים. נכנס לחובות: ${ils(+l.price||0)}`)}break}
-    case "markDone":{const lid0=a.dataset.id,l=S.lessons[lid0];if(l){await save("lessons",lid0,{...strip(l),status:"done",paid:true});render();toast("סומן שהתקיים")}break}
+    case "doneUnpaid":{const lid0=a.dataset.id,l=S.lessons[lid0];if(l&&lessonFuture(l)&&!confirm(`השיעור של ${S.students[l.studentId]?.name||""} עוד לא התחיל (${l.time}). לסמן שהתקיים ולא שולם?`))break;if(l){await save("lessons",lid0,{...strip(l),status:"done",paid:false});render();toast(`סומן שהתקיים. נכנס לחובות: ${ils(+l.price||0)}`)}break}
+    case "markDone":{const lid0=a.dataset.id,l=S.lessons[lid0];if(l&&lessonFuture(l)&&!confirm(`השיעור של ${S.students[l.studentId]?.name||""} עוד לא התחיל (${l.time}). לסמן שהתקיים?`))break;if(l){await save("lessons",lid0,{...strip(l),status:"done",paid:true});render();toast("סומן שהתקיים")}break}
     case "cpaRemDone":{const r=G.cpaRem[+a.dataset.i];if(r){const cur=S.authorities.settings||{};await save("authorities","settings",{...cur,cpaRemDone:[...(cur.cpaRemDone||[]),r.id].slice(-500)});G.cpaRem.splice(+a.dataset.i,1);render();toast("סומן כבוצע")}break}
     case "payDebt":paymentSheet(null,{studentId:id,...(a.dataset.amt?{amount:+a.dataset.amt}:{})});break;
     case "payRemRecord":{const r=G.payRem[+a.dataset.i];if(r)paymentSheet(null,{studentId:r.sid});break}
