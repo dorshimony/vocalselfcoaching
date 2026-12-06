@@ -1702,7 +1702,7 @@ function saveCpa(k,patch){
 const GCAL="Google Calendar";
 const G={state:"idle",msg:"",last:null,review:[],busy:[],vacSug:[],payRem:[],cpaRem:[]};
 const LESSON_RX=/שיעור|פיתוח קול|(^|\s)פק(\s|$|:)|תלמיד/;
-const TODO_RX=/להתקשר|לקבוע|לשאול|שיחה|לוודא|להזכיר|לברר|לדבר|לחזור ל|ליד|לשלוח|לבדוק|לערוך|להעלות|לצלם|לכתוב|להכין|לסדר|שיווק|סרטון/;
+const TODO_RX=/להתקשר|לקבוע|לשאול|שיחה|לוודא|להזכיר|לברר|לדבר|לחזור ל|ליד|לשלוח|לבדוק|לערוך|להעלות|לצלם|לכתוב|להכין|לסדר|שיווק|סרטון|להוציא|קבלה|קבלות|חשבונית|לשלם|להעביר|לגבות/;
 const TASK_RX=/^\s*(ל[א-ת]{2,}|להת[א-ת]+|לכוציא)(\s|$)/;
 function evDate(ev){const s=ev.start?.dateTime;return s?s.slice(0,10):null}
 function evTime(ev){return ev.start?.dateTime?.slice(11,16)||""}
@@ -1711,7 +1711,7 @@ function priceMark(title){
   const t=(title||"").replace(/\d+\s*\/\s*\d+/g," ").replace(/\d{1,2}:\d{2}/g," ");
   const toks=t.split(/[\s.,:;()\-–]+/).filter(Boolean); let mark=null;
   toks.forEach((k,i)=>{if((k==="1"||k==="2")&&toks[i-1]!=="שיעור")mark=k});
-  return mark==="2"?200:180;
+  return mark==="2"?200:mark==="1"?180:null;  /* בלי סימון מחיר בכותרת: לא משנים את מחיר התלמיד */
 }
 function guessName(title){
   title=(title||"").replace(/\(?\s*(דרך|מטעם|בהמלצת|הפניה של|המלצה של)\s+[^\s()]+\s*\)?/g," ");
@@ -1793,10 +1793,10 @@ async function gcalSync(){
       if(ignored.has(ev.id))continue;
       const title=ev.summary||""; if(!LESSON_RX.test(title)||TODO_RX.test(title))continue;
       const sid=matchStudent(title);
-      if(sid){const s=S.students[sid];const d=evDate(ev);const pr=priceMark(title);if(s.price!==pr&&!s.plannedLessons)await save("students",sid,{...s,price:pr});{const nd={studentId:sid,date:d,time:evTime(ev),duration:evDur(ev),price:s.plannedLessons?(s.price||pr):pr,mode:s.mode==="זום"?"זום":"פרונטלי",status:"planned",topic:"",homework:"",gcalId:ev.id,gcalTitle:title};const nid=await save("lessons",null,nd);if(nid)justAdded.push({id:nid,...nd})}added++}
+      if(sid){const s=S.students[sid];const d=evDate(ev);const pr=priceMark(title)??(+s.price||180);if(s.price!==pr&&!s.plannedLessons)await save("students",sid,{...s,price:pr});{const nd={studentId:sid,date:d,time:evTime(ev),duration:evDur(ev),price:s.plannedLessons?(s.price||pr):pr,mode:s.mode==="זום"?"זום":"פרונטלי",status:"planned",topic:"",homework:"",gcalId:ev.id,gcalTitle:title};const nid=await save("lessons",null,nd);if(nid)justAdded.push({id:nid,...nd})}added++}
       else if(/צהלה|קונסרב/.test(title)){/* מוסד, לא תלמיד פרטי */}
       else{const nm=guessName(title);
-        if(nm){const pr=priceMark(title);const nid=await save("students",null,{name:nm,kind:"פרטי",members:"",phone:"",email:"",source:"",mode:/זום|מיט/.test(title)?"זום":"פרונטלי",price:pr,duration:evDur(ev),notes:"נוסף אוטומטית מהיומן: "+title,active:true,createdAt:today(),trackFrom:evDate(ev),nextPrice:null,nextNote:"",autoAdded:true});
+        if(nm){const pr=priceMark(title)??180;const nid=await save("students",null,{name:nm,kind:"פרטי",members:"",phone:"",email:"",source:"",mode:/זום|מיט/.test(title)?"זום":"פרונטלי",price:pr,duration:evDur(ev),notes:"נוסף אוטומטית מהיומן: "+title,active:true,createdAt:today(),trackFrom:evDate(ev),nextPrice:null,nextNote:"",autoAdded:true});
           if(nid){await save("lessons",null,{studentId:nid,date:evDate(ev),time:evTime(ev),duration:evDur(ev),price:pr,mode:/זום|מיט/.test(title)?"זום":"פרונטלי",status:"planned",topic:"",homework:"",gcalId:ev.id,gcalTitle:title});added++;G.newStudents=(G.newStudents||[]).concat(nm)}}
         else G.review.push({id:ev.id,title,date:evDate(ev),time:evTime(ev),duration:evDur(ev)})}
     }
