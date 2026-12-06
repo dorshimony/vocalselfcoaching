@@ -862,7 +862,7 @@ async function start(){
     db.collection(c).onSnapshot(snap=>{
       const m={}; snap.docs.forEach(d=>{m[d.id]=d.data()}); S[c]=m;
       if(!snap.metadata.fromCache&&!S["_"+c]){S["_"+c]=1;loaded++}
-      if(loaded>=cols.length&&!S.ready){S.ready=true;$("#syncState").textContent="מסונכרן";setTimeout(async()=>{await flushPendingSent();await removeDupLessons();await linkReceipts();await autoClosePast()},1500);if(!S.authorities.settings?.gcalOff)setTimeout(gcalSync,400)}
+      if(loaded>=cols.length&&!S.ready){S.ready=true;$("#syncState").textContent="מסונכרן";setTimeout(async()=>{await flushPendingSent();await removeDupLessons();await linkReceipts();if(!S.authorities.settings?.gcalOff){try{await gcalSync()}catch(_){}}await autoClosePast()},400)}
       render();
     },err=>{$("#syncState").textContent="החיבור לנתונים נקטע. רענן את הדף.";});
   });
@@ -1808,6 +1808,9 @@ async function gcalSync(){
     const tdy=iso(new Date());
     const gone=arr(S.lessons).filter(l=>l.gcalId&&l.date>=loW&&l.date<=hiW&&!liveIds.has(l.gcalId)&&l.status==="planned"&&(!l.paid||l.date>=tdy));
     const goneIds=new Set(gone.map(l=>l.id));
+    /* שיעור שנסגר אוטומטית כ"התקיים" אבל האירוע שלו נמחק מהיומן: לא התקיים באמת → מבוטל */
+    const ghost=arr(S.lessons).filter(l=>l.gcalId&&l.autoClosed&&l.status==="done"&&!l.paid&&!l.plan&&!l.topic&&l.date>=loW&&l.date<=hiW&&!liveIds.has(l.gcalId));
+    if(ghost.length&&ghost.length<=25)for(const l of ghost)await save("lessons",l.id,{...strip(l),status:"cancelled",cancelNote:"נמחק מהיומן, השיעור לא התקיים"});
     let removed=0;
     if(gone.length>25){ G.gonePending=gone.length }   /* חשוד: כנראה תקלת סנכרון, לא מוחקים */
     else { G.gonePending=0; for(const l of gone){
@@ -1817,6 +1820,7 @@ async function gcalSync(){
         else if(l.paid)continue}
       await remove("lessons",l.id); removed++ } }
 
+    if(gone.length<=25)G.syncOkAt=Date.now();
     const lo=iso(new Date());
     for(const l of arr(S.lessons).filter(l=>!l.gcalId&&l.date>=lo)){await gcalPush(l.id,l);pushed++}
     if(G.newStudents?.length){toast("נוספו תלמידים חדשים מהיומן: "+G.newStudents.join(", "));G.newStudents=[]}
@@ -1849,9 +1853,10 @@ async function linkReceipts(){
 
 async function autoClosePast(){
   const t=today();
-  const DM=dueMap();const past=arr(S.lessons).filter(l=>l.status==="planned"&&(l.date<t||(l.date===t&&(l.paid||DM[l.id]?.due===0)&&lessonEnded(l)))).sort((a,b)=>a.date.localeCompare(b.date));
+  const calOn=!S.authorities.settings?.gcalOff;
+  const DM=dueMap();const past=arr(S.lessons).filter(l=>l.status==="planned"&&!(calOn&&l.gcalId&&!G.syncOkAt)&&(l.date<t||(l.date===t&&(l.paid||DM[l.id]?.due===0)&&lessonEnded(l)))).sort((a,b)=>a.date.localeCompare(b.date));
   for(const l of past){
-    const d={...strip(l),status:"done"};
+    const d={...strip(l),status:"done",autoClosed:true};
     if(await save("lessons",l.id,d)===null)return;
     const st=S.students[l.studentId];
     if(st&&!S.authorities.settings?.noCashRule&&!l.payLater){
