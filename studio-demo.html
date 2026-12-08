@@ -752,10 +752,13 @@ function sl(sid,txt){return sid&&S.students[sid]?`<span class="slink" role="link
 /* חוב נוצר רק אחרי ששעת השיעור הסתיימה */
 function lessonCharge(l){return (l.status==="done"||l.status==="late")&&lessonEnded(l)?Number(l.price)||0:0}
 /* שיעור כפול (אותו אירוע ביומן באותו תאריך) נספר פעם אחת בלבד */
-function dupKey(l){return l.gcalId?l.gcalId+"|"+l.date:null}
+/* אירוע שהפך לחוזר ביומן מקבל מזהה חדש (בסיס_תאריך) — משווים לפי הבסיס */
+function gBase(id){return String(id||"").split("_")[0]}
+function dupKey(l){return l.gcalId?gBase(l.gcalId)+"|"+l.date:null}
 function lessonsU(){const seen=new Set();return arr(S.lessons).sort((a,b)=>Object.keys(b).length-Object.keys(a).length).filter(l=>{const k=dupKey(l);if(!k)return true;if(seen.has(k))return false;seen.add(k);return true})}
 async function removeDupLessons(){const g={};arr(S.lessons).forEach(l=>{const k=dupKey(l);if(k)(g[k]=g[k]||[]).push(l)});
-  for(const k in g){const L=g[k];if(L.length<2)continue;L.sort((a,b)=>(b.paid?1:0)-(a.paid?1:0)||Object.keys(b).length-Object.keys(a).length);for(const x of L.slice(1))await remove("lessons",x.id)}}
+  for(const k in g){const L=g[k];if(L.length<2)continue;L.sort((a,b)=>(b.paid?1:0)-(a.paid?1:0)||Object.keys(b).length-Object.keys(a).length);const keep=L[0],m={...strip(keep)};let ch=false;for(const x of L.slice(1))for(const f of ["plan","nextPlan","topic","homework","planImgs","nextImgs"])if(!String(m[f]||"").length&&String(x[f]||"").length){m[f]=x[f];ch=true}
+    if(ch)await save("lessons",keep.id,m);for(const x of L.slice(1))await remove("lessons",x.id)}}
 function studentBalance(sid){
   const s=S.students[sid]; if(!s)return 0; const from=s.trackFrom||"0000";
   const paid=arr(S.payments).filter(p=>p.studentId===sid&&p.date>=from).reduce((a,p)=>a+(Number(p.amount)||0),0);
@@ -862,7 +865,7 @@ async function start(){
     db.collection(c).onSnapshot(snap=>{
       const m={}; snap.docs.forEach(d=>{m[d.id]=d.data()}); S[c]=m;
       if(!snap.metadata.fromCache&&!S["_"+c]){S["_"+c]=1;loaded++}
-      if(loaded>=cols.length&&!S.ready){S.ready=true;$("#syncState").textContent="מסונכרן";setTimeout(async()=>{await flushPendingSent();await removeDupLessons();await linkReceipts();if(!S.authorities.settings?.gcalOff){try{await gcalSync()}catch(_){}}await autoClosePast()},400)}
+      if(loaded>=cols.length&&!S.ready){S.ready=true;$("#syncState").textContent="מסונכרן";setTimeout(async()=>{await flushPendingSent();await removeDupLessons();await linkReceipts();if(!S.authorities.settings?.gcalOff){try{await gcalSync();await removeDupLessons()}catch(_){}}await autoClosePast()},400)}
       render();
     },err=>{$("#syncState").textContent="החיבור לנתונים נקטע. רענן את הדף.";});
   });
@@ -1785,9 +1788,12 @@ async function gcalSync(){
     for(const v of G.vacSug.filter(v=>v.allDay)){await save("vacations",null,{title:v.title,from:v.from,to:v.to,notified:false,gcalId:v.id})}
     G.vacSug=G.vacSug.filter(v=>!v.allDay);
     const byG={};arr(S.lessons).forEach(l=>{if(l.gcalId)byG[l.gcalId]=l});
+    const evIds=new Set(evs.map(e=>e.id));const byB={};arr(S.lessons).forEach(l=>{if(l.gcalId&&!evIds.has(l.gcalId))byB[gBase(l.gcalId)+"|"+l.date]=l});
     let added=0,updated=0,pushed=0;const justAdded=[];G.review=[];G.newStudents=[];
     for(const ev of evs){
-      const l=byG[ev.id];
+      let l=byG[ev.id];
+      /* האירוע שונה ביומן (למשל הפך לחוזר) וקיבל מזהה חדש: מקשרים לשיעור הקיים במקום ליצור כפול */
+      if(!l){const o=byB[gBase(ev.id)+"|"+evDate(ev)];if(o){delete byB[gBase(ev.id)+"|"+evDate(ev)];await save("lessons",o.id,{...strip(o),gcalId:ev.id});o.gcalId=ev.id;byG[ev.id]=o;l=o}}
       if(l&&l.status==="planned"&&!l.paid&&/דרך|מטעם|בהמלצת/.test(ev.summary||"")){const ms=matchStudent(ev.summary);if(ms&&ms!==l.studentId){const ns=S.students[ms];await save("lessons",l.id,{...strip(l),studentId:ms,price:ns?.price||l.price,gcalTitle:ev.summary});updated++;continue}}
       if(l){const d=evDate(ev),t=evTime(ev),du=evDur(ev);if(l.date!==d||l.time!==t||+l.duration!==du){await save("lessons",l.id,{...strip(l),date:d,time:t,duration:du,gcalTitle:ev.summary});updated++}continue}
       if(ignored.has(ev.id))continue;
