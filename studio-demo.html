@@ -2273,7 +2273,12 @@ function vacationSheet(id){
     armDelete(r,()=>remove("vacations",id));
   });
 }
-function regStudent(sid){return arr(S.lessons).some(x=>x.studentId===sid&&/קבוע/.test(x.gcalTitle||""))}
+/* תלמיד קבוע = יש לו שיעורים קבועים ביומן לפחות פעם בשבועיים (השיעור הבא תוך 14 יום, והבא אחריו תוך 14 יום ממנו).
+   תלמיד ששילם מראש על חבילה נחשב קבוע עד שהחבילה נגמרת; אחרי זה — לפי מה שנקבע ביומן. */
+function regStudent(sid){const s=S.students[sid];if(!s||s.active===false)return false;
+  if(+s.plannedLessons>0&&doneCount(sid)<+s.plannedLessons)return true;
+  const t=today();const fut=arr(S.lessons).filter(x=>x.studentId===sid&&x.status!=="cancelled"&&x.date>=t).map(x=>x.date).sort();
+  return fut.length>=2&&daysBetween(t,fut[0])<=14&&daysBetween(fut[0],fut[1])<=14}
 function isRegular(sid,l){return regStudent(sid)}
 function isRegularOld(sid,l){return arr(S.lessons).some(x=>x.studentId===sid&&x.id!==l.id&&x.status!=="cancelled"&&(()=>{const d=Math.abs(daysBetween(l.date,x.date));return d>0&&d<=28&&d%7===0})())}
 function vacNotifySheet(id,vv,showAll){
