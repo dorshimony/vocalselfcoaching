@@ -285,14 +285,32 @@ details.inc[open]{padding-bottom:6px}
 .item .s .rel{font-weight:600;color:var(--accent)}
 /* קווים מעוצבים: פס הצד של כרטיס השיעור ופס היחס בהכנסות נמוגים בקצוות ומתיישרים לפינות */
 .upnext .item{position:relative;border-inline-start:1px solid var(--line)!important;overflow:hidden}
-.upnext .item::before{content:"";position:absolute;inset-block:10px;inset-inline-start:0;width:3px;border-radius:0 3px 3px 0;background:linear-gradient(to bottom,transparent,var(--accent) 25%,var(--accent) 75%,transparent);opacity:0;animation:lnIn .6s ease-out .05s forwards;pointer-events:none}
+.upnext .item::before{content:"";position:absolute;inset-block:10px;inset-inline-start:0;width:3px;border-radius:0 3px 3px 0;background:linear-gradient(to bottom,transparent,var(--accent) 25%,var(--accent) 75%,transparent);opacity:.95;pointer-events:none}
 .upnext .item.od::before{background:linear-gradient(to bottom,transparent,var(--red) 25%,var(--red) 75%,transparent)}
 :root[data-skin="vivid"] .upnext .item::before{background:linear-gradient(to bottom,transparent,#7C3AED 25%,#7C3AED 75%,transparent)}
 .spbar{height:3px!important;margin:0 14px 12px;border-radius:3px;background:color-mix(in srgb,var(--ink) 12%,transparent)!important;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)}
-.spbar div{border-radius:3px;background:linear-gradient(270deg,var(--accent),color-mix(in srgb,var(--accent) 55%,transparent))!important;transform-origin:right;animation:lnGrow .9s cubic-bezier(.2,.7,.2,1) both}
-@keyframes lnIn{to{opacity:.95}}
+.spbar div{border-radius:3px;background:linear-gradient(270deg,var(--accent),color-mix(in srgb,var(--accent) 55%,transparent))!important;transform-origin:right}
+@keyframes lnIn{from{opacity:0}}
 @keyframes lnGrow{from{transform:scaleX(0);opacity:0}to{transform:scaleX(1);opacity:1}}
-@media (prefers-reduced-motion:reduce){.upnext .item::before{animation:none;opacity:.95}.spbar div{animation:none}}
+/* קווי מתאר בכל האפליקציה: מסגרות שנמוגות בעדינות, ופסי צבע בצד שנמוגים בקצוות במקום פס עבה שמתעקם בפינה */
+.panel,.kpi,.split,.paycard,.techcard,.upnext .item:not(.od){border-color:transparent!important;background:linear-gradient(var(--surface),var(--surface)) padding-box,linear-gradient(165deg,color-mix(in srgb,var(--ink) 15%,transparent),color-mix(in srgb,var(--ink) 5%,transparent) 45%,color-mix(in srgb,var(--ink) 3%,transparent) 70%,color-mix(in srgb,var(--ink) 11%,transparent)) border-box!important}
+.item,.lesson{border-image:linear-gradient(90deg,transparent,var(--line) 12%,var(--line) 88%,transparent) 1}
+.upnext .item,.list>.paycard,.list>.techcard{border-image:none!important}
+.split .sp{border-image:linear-gradient(180deg,transparent,var(--line) 18%,var(--line) 82%,transparent) 1}
+.alert,.paycard,.techcard,.remindchip{position:relative;overflow:hidden}
+.alert,.remindchip{border-inline-start:0!important}
+.paycard,.techcard{border-inline-start-width:1px!important}
+.ev{border-inline-start-width:1px!important;border-inline-start-color:var(--line)!important}
+.ev.od{border-inline-start-color:var(--red)!important}
+.alert,.paycard,.techcard,.remindchip,.ev{--bar:var(--line)}
+.alert.warn,.alert.ok,.alert.newstu,.paycard,.techcard,.ev{--bar:var(--accent)}
+.alert.bad{--bar:var(--accent-strong)}.remindchip{--bar:#E0A100}.ev.reg{--bar:var(--reg-line)}.ev.od{--bar:var(--red)}
+.alert::before,.paycard::before,.techcard::before,.remindchip::before,.ev::before{content:"";position:absolute;inset-block:8px;inset-inline-start:0;width:3px;border-radius:0 3px 3px 0;background:linear-gradient(to bottom,transparent,var(--bar) 25%,var(--bar) 75%,transparent);pointer-events:none;opacity:.95}
+.ev::before{inset-block:3px;width:2px}
+.anim-on .upnext .item::before,.anim-on .alert::before,.anim-on .paycard::before,.anim-on .techcard::before,.anim-on .remindchip::before,.anim-on .ev::before{animation:lnIn .6s ease-out both}
+.anim-on .spbar div{animation:lnGrow .9s cubic-bezier(.2,.7,.2,1) both}
+.item .s .rel{white-space:nowrap}
+@media (prefers-reduced-motion:reduce){.anim-on *,.anim-on *::before{animation:none!important}}
 @media (max-width:560px){.split{grid-template-columns:1fr}.split .sp{border-inline-start:0;border-top:1px solid var(--line)}.split .sp:first-child{border-top:0}}
 .cashrow{display:grid;grid-template-columns:1.4fr 1.2fr .8fr auto auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px dashed var(--line)}
 @media (max-width:560px){.cashrow{grid-template-columns:1fr 1fr;}}
@@ -876,7 +894,7 @@ async function start(){
     db.collection(c).onSnapshot(snap=>{
       const m={}; snap.docs.forEach(d=>{m[d.id]=d.data()}); S[c]=m;
       if(!snap.metadata.fromCache&&!S["_"+c]){S["_"+c]=1;loaded++}
-      if(loaded>=cols.length&&!S.ready){S.ready=true;$("#syncState").textContent="מסונכרן";try{const h=sessionStorage.getItem("syncRes");if(h){sessionStorage.removeItem("syncRes");setTimeout(()=>openSheet(h),300)}}catch(_){}setTimeout(async()=>{await flushPendingSent();await removeDupLessons();await linkReceipts();if(!S.authorities.settings?.gcalOff){try{await gcalSync();await removeDupLessons()}catch(_){}}await autoClosePast()},400)}
+      if(loaded>=cols.length&&!S.ready){S.ready=true;$("#syncState").textContent="מסונכרן";document.documentElement.classList.add("anim-on");setTimeout(()=>document.documentElement.classList.remove("anim-on"),1400);try{const h=sessionStorage.getItem("syncRes");if(h){sessionStorage.removeItem("syncRes");setTimeout(()=>openSheet(h),300)}}catch(_){}setTimeout(async()=>{await flushPendingSent();await removeDupLessons();await linkReceipts();if(!S.authorities.settings?.gcalOff){try{await gcalSync();await removeDupLessons()}catch(_){}}await autoClosePast()},400)}
       render();
     },err=>{$("#syncState").textContent="החיבור לנתונים נקטע. רענן את הדף.";});
   });
