@@ -584,7 +584,7 @@ a.tlink{color:var(--accent);text-decoration:underline;text-underline-offset:2px;
       <h1 class="apptitle"><span id="appTitle">יומן הסטודיו</span><button type="button" class="titleedit" data-act="editTitle" aria-label="שינוי שם האפליקציה" title="שינוי שם">✎</button></h1>
       <div class="sub" id="todayLine">פיתוח קול</div>
     </div>
-    <div class="row" style="position:relative"><button class="btn small" data-act="chat">שאל את העוזר</button><div class="sync" id="syncState">מתחבר לנתונים…</div></div>
+    <div class="row" style="position:relative"><button class="btn small" id="syncAllBtn" data-act="syncAll" title="רענון: יומן גוגל ווויי־פיי">🔄 סנכרון</button><button class="btn small" data-act="chat">שאל את העוזר</button><div class="sync" id="syncState">מתחבר לנתונים…</div></div>
   </header>
 
   <nav class="tabs" role="tablist" aria-label="מסכים">
@@ -797,7 +797,7 @@ function planChip(s){if(!s.plannedLessons)return "";const d=doneCount(s.id),left
 function isHome(e){return (e.category||"").startsWith("חלק הבית")}
 function pctOf(e){if(e.pct!=null&&e.pct!=="")return +e.pct;if(isHome(e)){const h=S.authorities.settings?.homePct;return h!=null&&h!==""?+h:null}return 100}
 function recog(e){const p=pctOf(e);return p==null?0:(+e.amount||0)*p/100}
-function rcptLink(p){const n=parseInt(p.receiptNo);if(!n)return "";return `<a class="chip ok rcpt" href="https://ypay.co.il/main/document/view/${n}" target="_blank" rel="noopener" title="פתיחת הקבלה בוויי־פיי">צפייה בקבלה</a>`}
+function rcptLink(p){const n=parseInt(p.receiptNo);if(!n)return "";return `<a class="chip ok rcpt" href="https://ypay.co.il/main/document/view/${n+1}" target="_blank" rel="noopener" title="פתיחת הקבלה בוויי־פיי">צפייה בקבלה</a>`}
 function needsRcpt(p){return !S.authorities.settings?.hideRcpt&&!p.receiptNo&&p.kind!=="החזר"&&(+p.amount||0)>0}
 function vacationOn(date){return arr(S.vacations).find(v=>v.from<=date&&date<=(v.to||v.from))}
 function waPhone(p){let d=String(p||"").replace(/\D/g,"");if(!d)return"";if(d.startsWith("972"))return d;if(d.startsWith("0"))d=d.slice(1);return "972"+d}
@@ -1743,6 +1743,64 @@ async function gcalPush(lid,l){
   }catch(e){toast(gcalErr(e))}
 }
 async function gcalDelete(gid){const mcp=await gcalMcp();if(!mcp||!gid)return;try{await mcp.callTool(GCAL,"delete_event",{eventId:gid,notificationLevel:"NONE"})}catch(e){if(e?.code!=="tool_error")toast(gcalErr(e))}}
+/* ---------- סנכרון מלא: יומן גוגל + וויי־פיי, כל אחד בנפרד ---------- */
+const YB="host:claude_browser";
+function mcpText(r){const c=(r&&r.content)||[];return c.filter(b=>b&&b.type==="text").map(b=>b.text).join("\n")||(typeof r?.payload==="string"?r.payload:JSON.stringify(r?.payload||""))}
+function ypayErr(e){const c=e?.code;
+  return c==="server_not_connected"?"וויי־פיי מתעדכן רק כשפותחים את היומן באפליקציית Claude במחשב (לא בטלפון ולא בדפדפן רגיל)"
+   :c==="not_in_manifest"||c==="consent_required"?"לא אישרת לאפליקציה להשתמש בדפדפן של Claude"
+   :c==="cancelled"?"ביטלת את הגישה לדפדפן באמצע"
+   :c==="not_granted"||c==="capability_disabled"||c==="capability_removed"?"החיבורים לא זמינים בתצוגה הזו"
+   :c==="server_unavailable"?"הדפדפן של Claude לא ענה. נסה שוב בעוד רגע"
+   :(e?.ypay||e?.message||"שגיאה לא ידועה")}
+function parseRcpt(t){t=(t||"").replace(/\s+/g," ");const num=+((t.match(/מסמך:\s*#(\d+)/)||[])[1]||0);if(!num)return null;
+  const dm=t.match(/תאריך המסמך:\s*(\d{2})\/(\d{2})\/(\d{4})/);const am=t.match(/סה[״"]כ:\s*₪\s*([\d,]+(?:\.\d+)?)/);
+  const who=((t.match(/עבור:\s*(.*?)\s*(?:ע\.מ|ת\.ז|פרטי המסמך|מסמך:)/)||[])[1]||"").trim();
+  return {num,date:dm?`${dm[3]}-${dm[2]}-${dm[1]}`:"",amount:am?+am[1].replace(/,/g,""):0,who,cancel:/מבוטל|סטורנו/.test(t.slice(0,400))&&/סטטוס:\s*מבוטל/.test(t)}}
+async function ypaySync(){
+  const mcp=await gcalMcp(); if(!mcp)throw {code:"not_granted"};
+  const st=S.authorities.settings||{};
+  let last=+st.ypayLast||Math.max(0,...arr(S.payments).map(p=>parseInt(p.receiptNo)||0));
+  let read=0,linked=[],loose=[],tab=null,first=true;
+  for(let n=last+1;n<=last+20;n++){
+    const nav=await mcp.callTool(YB,"navigate",{url:"https://ypay.co.il/main/document/view/"+(n+1),...(tab?{tabId:tab}:{})});
+    if(tab==null){const m=mcpText(nav).match(/tabId\D{0,4}(\d+)/);if(m)tab=+m[1]}
+    const t=mcpText(await mcp.callTool(YB,"get_page_text",tab?{tabId:tab}:{}));
+    const r=parseRcpt(t);
+    if(!r){if(first&&/התחבר|כניסה|סיסמ|login/i.test(t))throw {ypay:"לא מחובר לוויי־פיי בדפדפן של Claude. התחבר שם ולחץ שוב על סנכרון"};break}
+    first=false;if(r.num!==n)break;
+    read++;last=n;
+    if(r.cancel)continue;
+    if(arr(S.payments).some(p=>parseInt(p.receiptNo)===n))continue;
+    const sid=matchStudent(r.who);
+    const cand=arr(S.payments).filter(p=>!parseInt(p.receiptNo)&&Math.abs((+p.amount||0)-r.amount)<0.5&&(sid?p.studentId===sid:(!p.studentId&&(p.payer||"").split(/\s+/).some(w=>w.length>2&&r.who.includes(w))))&&(!r.date||Math.abs(daysBetween(p.date,r.date))<=10))
+      .sort((a,b)=>Math.abs(daysBetween(a.date,r.date))-Math.abs(daysBetween(b.date,r.date)));
+    if(cand[0]){await save("payments",cand[0].id,{...strip(cand[0]),receiptNo:String(n)});linked.push(n)}
+    else loose.push(`#${n} ${r.who||"?"} ${ils(r.amount)} (${r.date?fmtD(r.date):""})`);
+  }
+  if(read)await save("authorities","settings",{...(S.authorities.settings||{}),ypayLast:last,ypayAt:Date.now()});
+  if(read)await linkReceipts();
+  return {read,linked,loose,last};
+}
+async function syncAll(){
+  if(syncAll.busy)return;syncAll.busy=true;
+  const btn=$("#syncAllBtn");if(btn){btn.disabled=true;btn.textContent="מסנכרן…"}
+  const out=[];
+  /* יומן גוגל — כישלון כאן לא עוצר את וויי־פיי */
+  try{
+    if(S.authorities.settings?.gcalOff)out.push({k:"יומן גוגל",ok:false,raw:true,t:"הסנכרון עם היומן כבוי בהגדרות"});
+    else{await gcalSync();await removeDupLessons();out.push(G.state==="err"?{k:"יומן גוגל",ok:false,t:G.msg}:{k:"יומן גוגל",ok:true,t:G.msg||"סונכרן"})}
+  }catch(e){out.push({k:"יומן גוגל",ok:false,t:gcalErr(e)})}
+  try{await autoClosePast()}catch(_){}
+  /* וויי־פיי — כישלון כאן לא משפיע על היומן */
+  try{const r=await ypaySync();
+    out.push({k:"וויי־פיי",ok:true,t:r.read?`נקראו ${r.read} קבלות חדשות (עד #${r.last})${r.linked.length?`, ${r.linked.length} חוברו לתשלומים`:""}`:"אין קבלות חדשות",loose:r.loose})
+  }catch(e){out.push({k:"וויי־פיי",ok:false,t:ypayErr(e)})}
+  syncAll.busy=false;if(btn){btn.disabled=false;btn.textContent="🔄 סנכרון"}
+  render();
+  openSheet(`<h2>סנכרון</h2><div class="list" style="gap:8px">${out.map(o=>`<div class="alert ${o.ok?"":"warn"}"><div style="flex:1;min-width:0"><b>${o.ok?"✓":"✗"} ${esc(o.k)}</b><div class="tiny">${o.ok||o.raw?"":"לא הצליח להתחבר: "}${esc(o.t||"")}</div>${o.loose?.length?`<div class="tiny" style="margin-top:4px">קבלות בלי תשלום תואם באפליקציה:<br>${o.loose.map(esc).join("<br>")}</div>`:""}</div></div>`).join("")}</div>
+  <div class="row" style="margin-top:12px"><button class="btn primary" type="button" data-close>סגירה</button></div>`);
+}
 async function gcalSync(){
   const mcp=await gcalMcp(); if(!mcp){G.state="err";G.msg="החיבור ליומן לא זמין בתצוגה הזו";render();return}
   G.state="busy";G.msg="מסנכרן עם יומן גוגל…";render();
@@ -2678,6 +2736,7 @@ document.addEventListener("click",async e=>{
     case "editVacation":vacationSheet(id);break;
     case "vacNotify":vacNotifySheet(id);break;
     case "gSync":gcalSync();break;
+    case "syncAll":syncAll();break;
     case "rhPrev":{const x=parseD(rhDate);x.setDate(x.getDate()-7);rhDate=iso(x);render();break}
     case "rhNext":{const x=parseD(rhDate);x.setDate(x.getDate()+7);rhDate=iso(x);render();break}
     case "rhGo":rhDate=a.dataset.d;render();break;
