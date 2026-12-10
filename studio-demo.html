@@ -282,6 +282,17 @@ details.inc[open]{padding-bottom:6px}
 .split .l{font-size:.72rem;color:var(--muted);letter-spacing:.06em}
 .split .v{font-family:var(--display);font-size:1.6rem;font-weight:300}
 .spbar{grid-column:1/-1;height:4px;background:var(--line)} .spbar div{height:100%;background:var(--accent)}
+.item .s .rel{font-weight:600;color:var(--accent)}
+/* קווים מעוצבים: פס הצד של כרטיס השיעור ופס היחס בהכנסות נמוגים בקצוות ומתיישרים לפינות */
+.upnext .item{position:relative;border-inline-start:1px solid var(--line)!important;overflow:hidden}
+.upnext .item::before{content:"";position:absolute;inset-block:10px;inset-inline-start:0;width:3px;border-radius:0 3px 3px 0;background:linear-gradient(to bottom,transparent,var(--accent) 25%,var(--accent) 75%,transparent);opacity:0;animation:lnIn .6s ease-out .05s forwards;pointer-events:none}
+.upnext .item.od::before{background:linear-gradient(to bottom,transparent,var(--red) 25%,var(--red) 75%,transparent)}
+:root[data-skin="vivid"] .upnext .item::before{background:linear-gradient(to bottom,transparent,#7C3AED 25%,#7C3AED 75%,transparent)}
+.spbar{height:3px!important;margin:0 14px 12px;border-radius:3px;background:color-mix(in srgb,var(--ink) 12%,transparent)!important;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)}
+.spbar div{border-radius:3px;background:linear-gradient(270deg,var(--accent),color-mix(in srgb,var(--accent) 55%,transparent))!important;transform-origin:right;animation:lnGrow .9s cubic-bezier(.2,.7,.2,1) both}
+@keyframes lnIn{to{opacity:.95}}
+@keyframes lnGrow{from{transform:scaleX(0);opacity:0}to{transform:scaleX(1);opacity:1}}
+@media (prefers-reduced-motion:reduce){.upnext .item::before{animation:none;opacity:.95}.spbar div{animation:none}}
 @media (max-width:560px){.split{grid-template-columns:1fr}.split .sp{border-inline-start:0;border-top:1px solid var(--line)}.split .sp:first-child{border-top:0}}
 .cashrow{display:grid;grid-template-columns:1.4fr 1.2fr .8fr auto auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px dashed var(--line)}
 @media (max-width:560px){.cashrow{grid-template-columns:1fr 1fr;}}
@@ -865,7 +876,7 @@ async function start(){
     db.collection(c).onSnapshot(snap=>{
       const m={}; snap.docs.forEach(d=>{m[d.id]=d.data()}); S[c]=m;
       if(!snap.metadata.fromCache&&!S["_"+c]){S["_"+c]=1;loaded++}
-      if(loaded>=cols.length&&!S.ready){S.ready=true;$("#syncState").textContent="מסונכרן";setTimeout(async()=>{await flushPendingSent();await removeDupLessons();await linkReceipts();if(!S.authorities.settings?.gcalOff){try{await gcalSync();await removeDupLessons()}catch(_){}}await autoClosePast()},400)}
+      if(loaded>=cols.length&&!S.ready){S.ready=true;$("#syncState").textContent="מסונכרן";try{const h=sessionStorage.getItem("syncRes");if(h){sessionStorage.removeItem("syncRes");setTimeout(()=>openSheet(h),300)}}catch(_){}setTimeout(async()=>{await flushPendingSent();await removeDupLessons();await linkReceipts();if(!S.authorities.settings?.gcalOff){try{await gcalSync();await removeDupLessons()}catch(_){}}await autoClosePast()},400)}
       render();
     },err=>{$("#syncState").textContent="החיבור לנתונים נקטע. רענן את הדף.";});
   });
@@ -1350,10 +1361,14 @@ function planSheet(id){
     setTimeout(()=>r.querySelector("#p_plan").focus(),50);
   });
 }
+/* כמה זמן עד השיעור: היום / מחר / מחרתיים / בעוד N ימים (באותו שבוע) / שבוע הבא */
+function relDay(ds){const t=today();const n=daysBetween(t,ds);if(n<0)return "";if(n===0)return "היום";if(n===1)return "מחר";if(n===2)return "מחרתיים";
+  const td=parseD(t);const ws=new Date(td.getFullYear(),td.getMonth(),td.getDate()-td.getDay());const w=Math.floor(daysBetween(iso(ws),ds)/7);
+  return w===0?`בעוד ${n} ימים`:w===1?"שבוע הבא":""}
 function lessonItem(l,withPlan){
   const st=LESSON_STATUS[l.status]||LESSON_STATUS.planned;
   const d=parseD(l.date);
-  return `<div class="item${overdueUnpaid(l)?" od":""}" role="button" tabindex="0" data-act="editLesson" data-id="${l.id}"><div class="main"><div class="t">${sl(l.studentId,esc(studentName(l.studentId)||"תלמיד שנמחק"))}${S.students[l.studentId]?.traits?` <span class="traitchip">${esc(S.students[l.studentId].traits)}</span>`:""}</div><div class="s">יום ${DAYS[d.getDay()]} ${fmtD(l.date)} · <span class="num">${esc(l.time||"")}</span> · ${l.duration||60} דק׳${l.mode?" · "+esc(l.mode):""}</div></div><div class="end"><span class="chip ${st[1]}">${st[0]}</span>${l.paid&&l.status==="planned"?settleBtn(l):l.paid?`<span class="chip ok">${l.status==="planned"?prepaidTxt(l):"שולם"}${l.paidBy&&/^\d+$/.test(l.paidBy)?" · קבלה "+esc(l.paidBy):""}</span>`:settleBtn(l)}</div>${withPlan?planBox(l):""}</div>`;
+  return `<div class="item${overdueUnpaid(l)?" od":""}" role="button" tabindex="0" data-act="editLesson" data-id="${l.id}"><div class="main"><div class="t">${sl(l.studentId,esc(studentName(l.studentId)||"תלמיד שנמחק"))}${S.students[l.studentId]?.traits?` <span class="traitchip">${esc(S.students[l.studentId].traits)}</span>`:""}</div><div class="s">יום ${DAYS[d.getDay()]} ${fmtD(l.date)}${(r=>r?` <b class="rel">(${r})</b>`:"")(relDay(l.date))} · <span class="num">${esc(l.time||"")}</span> · ${l.duration||60} דק׳${l.mode?" · "+esc(l.mode):""}</div></div><div class="end"><span class="chip ${st[1]}">${st[0]}</span>${l.paid&&l.status==="planned"?settleBtn(l):l.paid?`<span class="chip ok">${l.status==="planned"?prepaidTxt(l):"שולם"}${l.paidBy&&/^\d+$/.test(l.paidBy)?" · קבלה "+esc(l.paidBy):""}</span>`:settleBtn(l)}</div>${withPlan?planBox(l):""}</div>`;
 }
 
 function viewStudents(){
@@ -1797,9 +1812,11 @@ async function syncAll(){
     out.push({k:"וויי־פיי",ok:true,t:r.read?`נקראו ${r.read} קבלות חדשות (עד #${r.last})${r.linked.length?`, ${r.linked.length} חוברו לתשלומים`:""}`:"אין קבלות חדשות",loose:r.loose})
   }catch(e){out.push({k:"וויי־פיי",ok:false,t:ypayErr(e)})}
   syncAll.busy=false;if(btn){btn.disabled=false;btn.textContent="🔄 סנכרון"}
-  render();
-  openSheet(`<h2>סנכרון</h2><div class="list" style="gap:8px">${out.map(o=>`<div class="alert ${o.ok?"":"warn"}"><div style="flex:1;min-width:0"><b>${o.ok?"✓":"✗"} ${esc(o.k)}</b><div class="tiny">${o.ok||o.raw?"":"לא הצליח להתחבר: "}${esc(o.t||"")}</div>${o.loose?.length?`<div class="tiny" style="margin-top:4px">קבלות בלי תשלום תואם באפליקציה:<br>${o.loose.map(esc).join("<br>")}</div>`:""}</div></div>`).join("")}</div>
+  const html=(`<h2>סנכרון</h2><div class="list" style="gap:8px">${out.map(o=>`<div class="alert ${o.ok?"":"warn"}"><div style="flex:1;min-width:0"><b>${o.ok?"✓":"✗"} ${esc(o.k)}</b><div class="tiny">${o.ok||o.raw?"":"לא הצליח להתחבר: "}${esc(o.t||"")}</div>${o.loose?.length?`<div class="tiny" style="margin-top:4px">קבלות בלי תשלום תואם באפליקציה:<br>${o.loose.map(esc).join("<br>")}</div>`:""}</div></div>`).join("")}</div>
   <div class="row" style="margin-top:12px"><button class="btn primary" type="button" data-close>סגירה</button></div>`);
+  /* רענון מלא של הדף אחרי הסנכרון; התוצאה מוצגת מיד אחרי הטעינה */
+  try{sessionStorage.setItem("syncRes",html);location.reload();return}catch(_){}
+  render();openSheet(html);
 }
 async function gcalSync(){
   const mcp=await gcalMcp(); if(!mcp){G.state="err";G.msg="החיבור ליומן לא זמין בתצוגה הזו";render();return}
