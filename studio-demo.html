@@ -894,7 +894,7 @@ async function start(){
     db.collection(c).onSnapshot(snap=>{
       const m={}; snap.docs.forEach(d=>{m[d.id]=d.data()}); S[c]=m;
       if(!snap.metadata.fromCache&&!S["_"+c]){S["_"+c]=1;loaded++}
-      if(loaded>=cols.length&&!S.ready){S.ready=true;$("#syncState").textContent="מסונכרן";document.documentElement.classList.add("anim-on");setTimeout(()=>document.documentElement.classList.remove("anim-on"),1400);try{const h=sessionStorage.getItem("syncRes");if(h){sessionStorage.removeItem("syncRes");setTimeout(()=>openSheet(h),300)}}catch(_){}setTimeout(async()=>{await flushPendingSent();await removeDupLessons();await linkReceipts();if(!S.authorities.settings?.gcalOff){try{await gcalSync();await removeDupLessons()}catch(_){}}await autoClosePast()},400)}
+      if(loaded>=cols.length&&!S.ready){S.ready=true;$("#syncState").textContent="מסונכרן";try{const h=sessionStorage.getItem("syncRes");if(h){sessionStorage.removeItem("syncRes");setTimeout(()=>openSheet(h),300)}}catch(_){}setTimeout(async()=>{await flushPendingSent();await removeDupLessons();await linkReceipts();if(!S.authorities.settings?.gcalOff){try{await gcalSync();await removeDupLessons()}catch(_){}}await autoClosePast()},400)}
       render();
     },err=>{$("#syncState").textContent="החיבור לנתונים נקטע. רענן את הדף.";});
   });
@@ -1983,6 +1983,25 @@ function reviewSheet(){
 /* ---------- assistant ---------- */
 let sampleFn=null, chatLog=[], chatBusy=false, insights={text:"",busy:false,err:""};
 async function getSample(){if(sampleFn)return sampleFn;try{sampleFn=await claude.use("sample")}catch(e){}return sampleFn}
+/* היסטוריה אמיתית של כל תלמיד: רק שיעורים שכבר התקיימו. שיעורים עתידיים ביומן הם תכנון, לא עקביות */
+function studentHistory(){
+  const t=today();const L=arr(S.lessons),P=arr(S.payments);
+  const rows=arr(S.students).filter(s=>s.active!==false).map(s=>{
+    const mine=L.filter(l=>l.studentId===s.id);
+    const past=mine.filter(l=>l.date<=t&&(l.status==="done"||l.status==="late")).map(l=>l.date).sort();
+    const held=doneCount(s.id);const first=s.calFirst&&(!past[0]||s.calFirst<past[0])?s.calFirst:(past[0]||"");
+    const last=past.length?past[past.length-1]:(s.calLast||"");
+    const h12=past.filter(d=>daysBetween(d,t)<=84).length;
+    const canc=mine.filter(l=>l.date<=t&&l.status==="cancelled").length;
+    const fut=mine.filter(l=>l.date>t&&l.status!=="cancelled").length;
+    const weeks=first?Math.max(0,Math.round(daysBetween(first,t)/7)):0;
+    const paid=P.filter(p=>p.studentId===s.id).reduce((a,p)=>a+(+p.amount||0),0);
+    return {s,held,first,last,h12,canc,fut,weeks,paid};
+  });
+  const lines=rows.map(r=>`${r.s.name}: התקיימו ${r.held} שיעורים${r.first?` מאז ${fmtD(r.first)} (${r.weeks} שבועות)`:""}, ב־12 השבועות האחרונים ${r.h12}, ביטולים ${r.canc}${r.last?`, אחרון ${fmtD(r.last)}`:""}, שיעורים עתידיים ביומן ${r.fut} (לא נספרים לעקביות)${regStudent(r.s.id)?", תלמיד קבוע":""}, שילם בסך הכול ${r.paid}`).join("\n");
+  const rank=rows.slice().sort((a,b)=>b.h12-a.h12||b.held-a.held||(a.first||"9").localeCompare(b.first||"9")).map((r,i)=>`${i+1}. ${r.s.name} — ${r.h12} ב־12 שבועות, ${r.held} סך הכול, ${r.weeks} שבועות ותק`).join("\n");
+  return {lines,rank};
+}
 function bizContext(){
   const t=today(), y=t.slice(0,4), ym=t.slice(0,7);
   const L=arr(S.lessons), P=arr(S.payments), E=arr(S.expenses);
@@ -1994,10 +2013,11 @@ function bizContext(){
   const rem=arr(S.reminders).filter(r=>!r.done).map(r=>`${r.title}${r.due?" עד "+r.due:""}`).join("\n");
   const vac=arr(S.vacations).map(v=>`${v.title} ${v.from}–${v.to}${v.notified?" (עודכנו)":" (לא עודכנו)"}`).join("\n");
   const cal=(G.cpaRem||[]).map(r=>r.date+" "+r.title).join("\n");
-  const gov=["incomeTax","nationalInsurance"].map(k=>S.authorities[k]?(S.authorities[k].items||[]).map(i=>"- "+i.title+(i.detail?": "+i.detail:"")).join("\n"):"").join("\n");
-  return `היום ${todayText()}.\n\nתלמידים:\n${st}\n\nשיעורים (שבועיים אחורה, שלושה קדימה):\n${near}\n\nכסף: ${money}\nהכנסות לפי חודש: ${byM}\n\nתזכורות פתוחות:\n${rem||"אין"}\n\nחופשות:\n${vac||"אין"}\n\nרשויות:\n${gov}\n\nמשימות מול רו״ח ורשויות מהיומן:\n${cal||"אין"}`;
+  const gov=[["incomeTax","מס הכנסה"],["nationalInsurance","ביטוח לאומי"]].map(([k,n])=>{const a=S.authorities[k];if(!a)return `${n}: אין מידע באפליקציה`;return `${n} — צילום מצב מתאריך ${a.checkedAt?fmtD(a.checkedAt):"לא ידוע"} (ייתכן שהשתנה מאז):\n`+(a.items||[]).map(i=>"- "+i.title+(i.detail?": "+i.detail:"")).join("\n")}).join("\n");
+  const hist=studentHistory();
+  return `היום ${todayText()}.\n\nתלמידים:\n${st}\n\nשיעורים (שבועיים אחורה, שלושה קדימה):\n${near}\n\nכסף: ${money}\nהכנסות לפי חודש: ${byM}\n\nתזכורות פתוחות:\n${rem||"אין"}\n\nחופשות:\n${vac||"אין"}\n\nהיסטוריית תלמידים — עבר בלבד (שיעורים שכבר התקיימו):\n${hist.lines}\n\nדירוג עקביות מחושב (לפי שיעורים שהתקיימו ב־12 השבועות האחרונים, ואז לפי ותק):\n${hist.rank}\n\nרשויות:\n${gov}\n\nמשימות מול רו״ח ורשויות מהיומן:\n${cal||"אין"}`;
 }
-const AI_RULES="אם דור כותב הערה על התראה, הסק ממנה מסקנה מעשית, הסבר מה היא משנה, והצע צעד אחד ברור. אתה העוזר העסקי של דור, מורה לפיתוח קול בתל אביב. ענה בעברית בלבד, בלי מילים באותיות לועזיות. היה קצר, ברור והחלטי. השתמש רק בנתונים שלמטה, ואם חסר נתון תגיד מה חסר במקום לנחש. ביומן, הספרה 2 ליד שם התלמיד אומרת שהוא משלם 200, והספרה 1 או בלי סימון אומרת 180. סכומים אחרים שכתובים ביומן הם הערות תשלום ולא המחיר. אל תציק בנושא קבלות. תשלומים שמסומנים כמשוערים הם הערכה ולא תשלום מאושר. אל תניח שתלמיד שילם במזומן בלי שדור אמר. בנושאי מס ומשפט תן תמונה עובדתית ותמליץ לבדוק עם רואה חשבון רק כשזה באמת נחוץ.";
+const AI_RULES="אם דור כותב הערה על התראה, הסק ממנה מסקנה מעשית, הסבר מה היא משנה, והצע צעד אחד ברור. אתה העוזר העסקי של דור, מורה לפיתוח קול בתל אביב. ענה בעברית בלבד, בלי מילים באותיות לועזיות. היה קצר, ברור והחלטי. השתמש רק בנתונים שלמטה, ואם חסר נתון תגיד מה חסר במקום לנחש. ביומן, הספרה 2 ליד שם התלמיד אומרת שהוא משלם 200, והספרה 1 או בלי סימון אומרת 180. סכומים אחרים שכתובים ביומן הם הערות תשלום ולא המחיר. אל תציק בנושא קבלות. תשלומים שמסומנים כמשוערים הם הערכה ולא תשלום מאושר. אל תניח שתלמיד שילם במזומן בלי שדור אמר. בנושאי מס ומשפט תן תמונה עובדתית ותמליץ לבדוק עם רואה חשבון רק כשזה באמת נחוץ. עקביות, נאמנות ותדירות של תלמיד נמדדות רק לפי שיעורים שכבר התקיימו; שיעורים עתידיים ביומן הם תכנון ולא הוכחה. כששואלים מי הכי עקבי או ותיק, ענה לפי הדירוג המחושב ולפי ההיסטוריה, וציין את המספרים. האפליקציה לא מחוברת לרשות המסים ולביטוח הלאומי: המידע עליהם הוא צילום מצב מהתאריך שרשום לידו. לעולם אל תקבע שדוח לא הוגש או שיש חוב; אמור מה היה נכון לתאריך הבדיקה, ושאת המצב העדכני בודקים באזור האישי. אל תמציא נתון שלא מופיע למטה.";
 function aiErr(c){return c==="not_granted"?"לא אישרת לאפליקציה לפנות לעוזר":c==="rate_limited"?"יותר מדי שאלות ברצף. נסה שוב בעוד דקה":"העוזר לא זמין כרגע. נסה שוב"}
 async function getInsights(){
   const sm=await getSample(); if(!sm){insights.err="העוזר לא זמין בתצוגה הזו";render();return}
@@ -2016,7 +2036,7 @@ function chatSheet(prefill){
     const send=async q=>{q=(q||"").trim();if(!q||chatBusy)return;const sm=await getSample();if(!sm){toast("העוזר לא זמין כאן");return}
       chatLog.push({role:"user",content:q});const ans={role:"assistant",content:"חושב…"};chatLog.push(ans);chatBusy=true;chatSheet();
       const turns=chatLog.slice(0,-1).map((m,i)=>({role:m.role,content:i===0?AI_RULES+"\n\nנתונים עדכניים:\n"+bizContext()+"\n\nשאלה: "+m.content:m.content}));
-      try{const res=await sm(turns,{cache:false,onText:({text})=>{ans.content=text;const box=document.querySelector("#chatlog .msg.assistant:last-child");if(box)box.textContent=text}});ans.content=res.text}
+      try{const res=await sm(turns,{cache:false,modelTier:"complex",onText:({text})=>{ans.content=text;const box=document.querySelector("#chatlog .msg.assistant:last-child");if(box)box.textContent=text}});ans.content=res.text}
       catch(e){ans.content=e?.text||aiErr(e?.code)}
       chatBusy=false;if(dlg.open)chatSheet()};
     r.querySelector("#chatf").onsubmit=e=>{e.preventDefault();send(r.querySelector("#chatin").value)};
