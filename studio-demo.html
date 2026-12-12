@@ -282,6 +282,9 @@ details.inc[open]{padding-bottom:6px}
 .split .l{font-size:.72rem;color:var(--muted);letter-spacing:.06em}
 .split .v{font-family:var(--display);font-size:1.6rem;font-weight:300}
 .spbar{grid-column:1/-1;height:4px;background:var(--line)} .spbar div{height:100%;background:var(--accent)}
+.unsaved{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgb(0 0 0/.5);backdrop-filter:blur(2px)}
+.unsaved-box{background:var(--surface);color:var(--ink);border-radius:16px;padding:18px;width:min(340px,calc(100% - 40px));display:flex;flex-direction:column;gap:10px;box-shadow:0 12px 40px rgb(0 0 0/.35)}
+.unsaved-box .btn{width:100%}
 .item .s .rel{font-weight:600;color:var(--accent)}
 /* קווים מעוצבים: פס הצד של כרטיס השיעור ופס היחס בהכנסות נמוגים בקצוות ומתיישרים לפינות */
 .upnext .item{position:relative;border-inline-start:1px solid var(--line)!important;overflow:hidden}
@@ -2124,8 +2127,24 @@ function titleSheet(){const at=document.getElementById("appTitle");const def=at?
   r=>{r.querySelector("#f").onsubmit=async e=>{e.preventDefault();const v=r.querySelector("#t_name").value.trim();if(!v){need(r,"t_name","חסרה כותרת");return}
       if(await save("authorities","settings",{...(S.authorities.settings||{}),appTitle:v})!==null){S.authorities.settings={...(S.authorities.settings||{}),appTitle:v};closeSheet();render();toast("השם עודכן")}};
     r.querySelector("#t_reset").onclick=async()=>{const st={...(S.authorities.settings||{})};delete st.appTitle;if(await save("authorities","settings",st)!==null){S.authorities.settings=st;closeSheet();render();toast("חזר לשם המקורי")}}})}
-function openSheet(html,bind){sheet.innerHTML=`<div class="sheetbar"><button type="button" class="sheetclose" data-sheetclose aria-label="סגירה וחזרה">✕ סגירה</button></div>`+html;sheet.querySelector("[data-sheetclose]").onclick=()=>closeSheet();sheet.scrollTop=0;if(!dlg.open)dlg.showModal();lockBg();bind&&bind(sheet);const f=sheet.querySelector("input,select,textarea");if(f&&window.innerWidth>760)f.focus()}
-function closeSheet(){dlg.close();unlockBg()}
+function openSheet(html,bind){sheet.innerHTML=`<div class="sheetbar"><button type="button" class="sheetclose" data-sheetclose aria-label="סגירה וחזרה">✕ סגירה</button></div>`+html;sheet.querySelector("[data-sheetclose]").onclick=()=>askClose();sheetDirty=false;sheet.scrollTop=0;if(!dlg.open)dlg.showModal();lockBg();bind&&bind(sheet);const f=sheet.querySelector("input,select,textarea");if(f&&window.innerWidth>760)f.focus()}
+function closeSheet(){sheetDirty=false;dlg.close();unlockBg()}
+/* שינויים שלא נשמרו: לפני סגירת חלון עם טקסט שלא נשמר — חלון שמזכיר לשמור, ושום דבר לא נמחק בלי אישור */
+let sheetDirty=false;
+function markDirty(e){const t=e.target;if(!t||!t.matches||!t.matches("input,textarea,select"))return;
+  if(t.closest("[data-nodirty]")||t.id==="chatin"||t.type==="search"||/חיפוש/.test(t.placeholder||""))return;sheetDirty=true}
+dlg.addEventListener("input",markDirty,true);dlg.addEventListener("change",markDirty,true);
+function askClose(){if(!sheetDirty||!dlg.open){closeSheet();return}
+  if(sheet.querySelector(".unsaved"))return;
+  const o=document.createElement("div");o.className="unsaved";
+  o.innerHTML=`<div class="unsaved-box" role="alertdialog" aria-label="שינויים שלא נשמרו"><b>יש שינויים שלא נשמרו</b><div class="tiny muted">מה שכתבת עוד לא נשמר. מה לעשות?</div><button type="button" class="btn primary" data-us="save">שמירה וסגירה</button><button type="button" class="btn" data-us="back">חזרה לעריכה</button><button type="button" class="btn ghost" data-us="drop">יציאה בלי לשמור</button></div>`;
+  sheet.appendChild(o);o.querySelector("[data-us=save]").focus();
+  o.addEventListener("click",e=>{const b=e.target.closest("[data-us]");if(!b)return;e.stopPropagation();const a=b.dataset.us;o.remove();
+    if(a==="drop"){closeSheet();return}
+    if(a==="save"){const s=sheet.querySelector('form button[type=submit],[data-save],[data-phsave],[data-ck-save],#x_save')||sheet.querySelector(".row .btn.primary");
+      if(s)s.click();else sheetErr("לא נמצא כפתור שמירה בחלון הזה")}})}
+dlg.addEventListener("cancel",e=>{if(sheetDirty){e.preventDefault();askClose()}});
+window.addEventListener("beforeunload",e=>{if(sheetDirty&&dlg.open){e.preventDefault();e.returnValue=""}});
 /* הודעת "מה חסר" בפס העליון של החלון + סימון השדה */
 function sheetErr(msg){const b=sheet.querySelector(".sheetbar");if(!b){toast(msg);return}let m=b.querySelector(".sheeterr");if(!m){m=document.createElement("div");m.className="sheeterr";m.setAttribute("role","alert");b.prepend(m)}m.textContent="⚠ אי אפשר לשמור: "+msg}
 function need(r,id,msg){sheetErr(msg);const f=r.querySelector("#"+id);if(!f)return;f.classList.add("bad");try{f.scrollIntoView({block:"center",behavior:"smooth"})}catch(_){}f.focus({preventScroll:true});
@@ -2138,7 +2157,7 @@ dlg.addEventListener("submit",e=>{const f=e.target;if(f.dataset.busy==="1"){e.pr
 dlg.addEventListener("invalid",e=>{e.preventDefault();if(sheet.querySelector(".bad"))return;const f=e.target;const lab=(f.closest("label")?.firstChild?.textContent||"").trim();
   need(sheet,f.id||"__none",lab?("חסר "+lab):"יש שדה חובה ריק");if(!f.id){f.classList.add("bad");f.focus()}},true);
 dlg.addEventListener("close",unlockBg);
-dlg.addEventListener("click",e=>{if(e.target===dlg)closeSheet()});
+dlg.addEventListener("click",e=>{if(e.target===dlg)askClose()});
 function opts(list,sel){return list.map(o=>`<option ${o===sel?"selected":""}>${esc(o)}</option>`).join("")}
 function studentOpts(sel,allowNone){const ss=arr(S.students).filter(s=>s.active!==false||s.id===sel).sort((a,b)=>a.name.localeCompare(b.name,"he"));return (allowNone?`<option value="">— אחר / לא תלמיד —</option>`:"")+ss.map(s=>`<option value="${s.id}" ${s.id===sel?"selected":""}>${esc(s.name)}</option>`).join("")}
 function delButton(){return `<button type="button" class="btn danger small" data-del>מחיקה</button>`}
@@ -2738,7 +2757,7 @@ document.addEventListener("click",async e=>{
   if(e.target.closest("a.rcpt"))return;
   const rb=e.target.closest(".rhcard [data-rh=att]");if(rb){const sid=rb.closest(".rhcard").dataset.sid;rhSave(sid,{attended:rb.dataset.v==="1"});return}
   const tb=e.target.closest("nav.tabs button"); if(tb){const hadBadge=!!tb.querySelector(".badge");tab=tb.dataset.tab;render._keep=false;render();window.scrollTo(0,0);if(hadBadge)showFlags();return}
-  if(e.target.closest("[data-close]")){closeSheet();return}
+  if(e.target.closest("[data-close]")){askClose();return}
   const cp=e.target.closest("[data-copy]");
   if(cp){const txt=decodeURIComponent(cp.dataset.copy);let ok=false;
     try{const ta=document.createElement("textarea");ta.value=txt;ta.setAttribute("readonly","");ta.style.cssText="position:fixed;top:0;opacity:0";document.body.appendChild(ta);ta.select();ta.setSelectionRange(0,txt.length);ok=document.execCommand("copy");ta.remove()}catch(_){}
