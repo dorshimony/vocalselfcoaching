@@ -282,6 +282,14 @@ details.inc[open]{padding-bottom:6px}
 .split .l{font-size:.72rem;color:var(--muted);letter-spacing:.06em}
 .split .v{font-family:var(--display);font-size:1.6rem;font-weight:300}
 .spbar{grid-column:1/-1;height:4px;background:var(--line)} .spbar div{height:100%;background:var(--accent)}
+/* יומן שבועי: כותרת הימים נדבקת למעלה בלי קפיצות (בטלפון), פס צד אחד דק, טקסט שלא נחתך באמצע, ואירועים ארוכים לא חורגים מהטבלה */
+@media (max-width:700px){.gridwrap{overflow:clip!important}.tg .hd{position:sticky!important;top:0;transform:none!important}}
+.tg{overflow:clip}
+.tg .col .ev.ev{border-inline-start:1px solid var(--line)!important;padding-inline-start:9px!important}
+.tg .col .ev.ev.od{border-color:var(--red)!important}
+.tg .col .ev.ev.busy{border:0!important;border-inline-start:1px dashed var(--line)!important;padding-inline-start:6px!important}
+.ev.busy::before{display:none!important}
+.ev:not(.busy) .bt{-webkit-line-clamp:1!important}
 .unsaved{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgb(0 0 0/.5);backdrop-filter:blur(2px)}
 .unsaved-box{background:var(--surface);color:var(--ink);border-radius:16px;padding:18px;width:min(340px,calc(100% - 40px));display:flex;flex-direction:column;gap:10px;box-shadow:0 12px 40px rgb(0 0 0/.35)}
 .unsaved-box .btn{width:100%}
@@ -2157,6 +2165,14 @@ dlg.addEventListener("submit",e=>{const f=e.target;if(f.dataset.busy==="1"){e.pr
 dlg.addEventListener("invalid",e=>{e.preventDefault();if(sheet.querySelector(".bad"))return;const f=e.target;const lab=(f.closest("label")?.firstChild?.textContent||"").trim();
   need(sheet,f.id||"__none",lab?("חסר "+lab):"יש שדה חובה ריק");if(!f.id){f.classList.add("bad");f.focus()}},true);
 dlg.addEventListener("close",unlockBg);
+/* התפריט התחתון תמיד גלוי: אם החלון של האפליקציה בולט מתחת לקצה המסך (קורה בדפדפן בטלפון כשסרגל הכתובת זז), מרימים את התפריט לגובה הנראה */
+(function(){const nav=document.querySelector("nav.tabs");if(!nav||!("IntersectionObserver" in window))return;
+  const s=document.createElement("div");s.setAttribute("aria-hidden","true");s.style.cssText="position:fixed;bottom:0;left:0;width:1px;height:240px;pointer-events:none;visibility:hidden;z-index:-1";document.body.appendChild(s);
+  let cur=0;const th=[];for(let i=0;i<=100;i++)th.push(i/100);
+  const io=new IntersectionObserver(es=>{const e=es[es.length-1];let h=0;
+    if(window.innerWidth<760&&e.isIntersecting&&e.intersectionRect.height>0)h=Math.max(0,Math.min(200,Math.round(e.boundingClientRect.bottom-e.intersectionRect.bottom)));
+    if(h!==cur){cur=h;nav.style.transform=h?`translateY(${-h}px)`:""}},{threshold:th});io.observe(s);
+  const re=()=>{io.unobserve(s);io.observe(s)};addEventListener("scroll",re,{passive:true});addEventListener("resize",re);setInterval(re,1500)})();
 dlg.addEventListener("click",e=>{if(e.target===dlg)askClose()});
 function opts(list,sel){return list.map(o=>`<option ${o===sel?"selected":""}>${esc(o)}</option>`).join("")}
 function studentOpts(sel,allowNone){const ss=arr(S.students).filter(s=>s.active!==false||s.id===sel).sort((a,b)=>a.name.localeCompare(b.name,"he"));return (allowNone?`<option value="">— אחר / לא תלמיד —</option>`:"")+ss.map(s=>`<option value="${s.id}" ${s.id===sel?"selected":""}>${esc(s.name)}</option>`).join("")}
@@ -2893,6 +2909,7 @@ document.addEventListener("focusout",()=>{tipEl.hidden=true});
 document.addEventListener("touchstart",e=>{const el=e.target.closest(".ev.busy[data-tip]");if(el){const r=el.getBoundingClientRect();showTip(el,r.left+r.width/2,r.top);setTimeout(()=>tipEl.hidden=true,3500)}else tipEl.hidden=true},{passive:true});
 window.addEventListener("scroll",()=>{tipEl.hidden=true},{passive:true});
 function stickGridHeads(){
+  if(window.innerWidth<=700){document.querySelectorAll(".tg .hd").forEach(d=>{d.style.transform="";d.classList.remove("floating")});return}
   const nav=document.querySelector("nav.tabs");const nb=nav?nav.getBoundingClientRect():null;
   const topLine=nb&&getComputedStyle(nav).position==="sticky"?nb.bottom+6:0;
   document.querySelectorAll(".tg").forEach(tg=>{const r=tg.getBoundingClientRect();const hds=tg.querySelectorAll(".hd");if(!hds.length)return;
