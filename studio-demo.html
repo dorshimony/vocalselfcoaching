@@ -1903,7 +1903,7 @@ async function gcalSync(){
       if(ignored.has(ev.id))continue;
       const title=ev.summary||""; if(!LESSON_RX.test(title)||TODO_RX.test(title))continue;
       const sid=matchStudent(title);
-      if(sid){const s=S.students[sid];const d=evDate(ev);const pr=priceMark(title)??(+s.price||180);if(s.price!==pr&&!s.plannedLessons)await save("students",sid,{...s,price:pr});{const nd={studentId:sid,date:d,time:evTime(ev),duration:evDur(ev),price:s.plannedLessons?(s.price||pr):pr,mode:s.mode==="זום"?"זום":"פרונטלי",status:"planned",topic:"",homework:"",gcalId:ev.id,gcalTitle:title};const nid=await save("lessons",null,nd);if(nid)justAdded.push({id:nid,...nd})}added++}
+      if(sid){const s=S.students[sid];const d=evDate(ev);const pr=priceMark(title)??(+s.price||180);if(s.price!==pr&&!s.plannedLessons)await save("students",sid,{...s,price:pr});{const nd={studentId:sid,date:d,time:evTime(ev),duration:evDur(ev),price:s.plannedLessons?(s.price||pr):pr,mode:/זום|zoom|מיט|meet/i.test(ev.summary||"")||s.mode==="זום"?"זום":"פרונטלי",status:"planned",topic:"",homework:"",gcalId:ev.id,gcalTitle:title};const nid=await save("lessons",null,nd);if(nid)justAdded.push({id:nid,...nd})}added++}
       else if(/צהלה|קונסרב/.test(title)){/* מוסד, לא תלמיד פרטי */}
       else{const nm=guessName(title);
         if(nm){const pr=priceMark(title)??180;const nid=await save("students",null,{name:nm,kind:"פרטי",members:"",phone:"",email:"",source:"",mode:/זום|מיט/.test(title)?"זום":"פרונטלי",price:pr,duration:evDur(ev),notes:"נוסף אוטומטית מהיומן: "+title,active:true,createdAt:today(),trackFrom:evDate(ev),nextPrice:null,nextNote:"",autoAdded:true});
@@ -2165,6 +2165,9 @@ dlg.addEventListener("submit",e=>{const f=e.target;if(f.dataset.busy==="1"){e.pr
 dlg.addEventListener("invalid",e=>{e.preventDefault();if(sheet.querySelector(".bad"))return;const f=e.target;const lab=(f.closest("label")?.firstChild?.textContent||"").trim();
   need(sheet,f.id||"__none",lab?("חסר "+lab):"יש שדה חובה ריק");if(!f.id){f.classList.add("bad");f.focus()}},true);
 dlg.addEventListener("close",unlockBg);
+/* כשנגמר שיעור של היום — מרעננים את המסך פעם אחת, כדי ששיעור שהתקיים ולא שולם יסומן באדום בלי לרענן ידנית */
+setInterval(()=>{if(dlg.open||!S||!S.lessons)return;const n=new Date(),hm=pad(n.getHours())+":"+pad(n.getMinutes()),t=today();
+  if(arr(S.lessons).some(l=>{if(l.date!==t||!l.time)return false;const [h,m]=l.time.split(":").map(Number);const e=h*60+m+(+l.duration||60);return pad(Math.floor(e/60)%24)+":"+pad(e%60)===hm}))render()},60000);
 /* התפריט התחתון תמיד גלוי: אם החלון של האפליקציה בולט מתחת לקצה המסך (קורה בדפדפן בטלפון כשסרגל הכתובת זז), מרימים את התפריט לגובה הנראה */
 (function(){const nav=document.querySelector("nav.tabs");if(!nav||!("IntersectionObserver" in window))return;
   const s=document.createElement("div");s.setAttribute("aria-hidden","true");s.style.cssText="position:fixed;bottom:0;left:0;width:1px;height:240px;pointer-events:none;visibility:hidden;z-index:-1";document.body.appendChild(s);
@@ -2283,12 +2286,14 @@ function lessonSheet(id,preset={}){
     <div class="grid2"><label class="f">משך (דקות)<input type="number" id="l_dur" value="${esc(l.duration||60)}"></label><label class="f">מחיר השיעור<input type="number" id="l_price" value="${esc(l.price??"")}"></label></div>
     <label class="f">מקום<select id="l_mode">${opts(["פרונטלי","זום"],l.mode)}</select></label>
     ${l.gcalTitle?`<div class="tiny muted note">ביומן גוגל: ${esc(l.gcalTitle)}</div>`:""}
-    ${id&&settleInfo(l)?`<button type="button" class="btn primary" data-settle>לסמן: השיעור התקיים והכסף התקבל</button>`:""}
+    ${id&&!l.paid&&l.status!=="cancelled"?`<div class="sechd">התקיים?</div><div class="grid2"><button type="button" class="btn primary" data-settle>✓ התקיים ושולם</button><button type="button" class="btn" data-doneunpaid>התקיים ולא שולם</button></div><div class="tiny muted">"התקיים ולא שולם" שומר את השיעור ומכניס אותו לחובות.</div>`:""}
     ${id&&l.status==="planned"?`<div class="row">${waButton(S.students[l.studentId]?.phone,lessonMsg({...l,id}),"שליחת תזכורת בוואטסאפ",`data-sent="${id}"`,l.studentId,"rem:"+id)}</div>`:""}
     <div class="spread"><div class="row"><button class="btn primary" type="submit">שמירה</button><button class="btn ghost" type="button" data-close>ביטול</button></div>${id?delButton():""}</div>
   </form>`,r=>{
     let status=l.status;
     const sb=r.querySelector("[data-settle]");if(sb)sb.onclick=()=>settleSheet(id);
+    /* התקיים ולא שולם: שומר את כל מה שבחלון עם סטטוס "התקיים", והשיעור נכנס לחובות */
+    const du=r.querySelector("[data-doneunpaid]");if(du)du.onclick=()=>{const lx=S.lessons[id]||l;if(lessonFuture(lx)&&!confirm(`השיעור עוד לא התחיל (${lx.time}). לסמן שהתקיים ולא שולם?`))return;status="done";r.querySelectorAll("#stSeg button").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.s==="done")));const msg=`סומן שהתקיים ולא שולם. נכנס לחובות: ${ils(+val(r,"l_price")||0)}`;r.querySelector("#f").requestSubmit();setTimeout(()=>toast(msg),700)};
     r.querySelectorAll("#stSeg button").forEach(b=>b.onclick=()=>{status=b.dataset.s;r.querySelectorAll("#stSeg button").forEach(x=>x.setAttribute("aria-pressed",String(x===b)))});
     r.querySelector("#l_student").onchange=e=>{const s=S.students[e.target.value];r.querySelector("#l_phone").value=s?.phone||"";if(s&&!id){r.querySelector("#l_price").value=s.nextPrice??s.price??0;r.querySelector("#l_dur").value=s.duration||60;const h=nextHint(s);r.querySelector("#nextHint").hidden=!h;r.querySelector("#nextHintT").textContent=h}};
     r.querySelector("#l_date").onchange=e=>{r.querySelector("#vacHint").hidden=!vacationOn(e.target.value)};    r.querySelector("#f").onsubmit=async e=>{e.preventDefault();
